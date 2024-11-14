@@ -51,12 +51,12 @@ trait YachtAction {
 }
 
 struct Solver {
-    dp: [[f64; BONUS_BORDER + 1]; 1 << HAND_COUNT],
+    dp: Box<[[f64; BONUS_BORDER + 1]; 1 << HAND_COUNT]>,
     all_rolls: Vec<Vec<usize>>,
-    rolls_by_size: [Vec<usize>; ROLLS_SIZE + 1],
-    cup: [[usize; ALL_ROLLS_COUNT]; ALL_ROLLS_COUNT],
-    subsets: [Vec<usize>; ALL_ROLLS_COUNT],
-    prob: [f64; ALL_ROLLS_COUNT],
+    rolls_by_size: Box<[Vec<usize>; ROLLS_SIZE + 1]>,
+    cup: Box<[[usize; ALL_ROLLS_COUNT]; ALL_ROLLS_COUNT]>,
+    subsets: Box<[Vec<usize>; ALL_ROLLS_COUNT]>,
+    prob: Box<[f64; ALL_ROLLS_COUNT]>,
 }
 impl Solver {
     fn new() -> Self {
@@ -89,8 +89,8 @@ impl Solver {
         };
 
         let rolls_by_size = {
-            let mut rolls_by_size: [Vec<usize>; ROLLS_SIZE + 1] =
-                std::array::from_fn(|_| Vec::new());
+            let mut rolls_by_size: Box<[Vec<usize>; ROLLS_SIZE + 1]> =
+                Box::new(std::array::from_fn(|_| Vec::new()));
             for i in 0..ALL_ROLLS_COUNT {
                 rolls_by_size[all_rolls[i].len()].push(i);
             }
@@ -98,7 +98,7 @@ impl Solver {
         };
 
         let cup = {
-            let mut cup = [[0; ALL_ROLLS_COUNT]; ALL_ROLLS_COUNT];
+            let mut cup = Box::new([[0; ALL_ROLLS_COUNT]; ALL_ROLLS_COUNT]);
             let mut hist = [0; MAX_DICE + 1];
             for i in 0..ALL_ROLLS_COUNT {
                 all_rolls[i].iter().for_each(|&roll| hist[roll] += 1);
@@ -121,7 +121,8 @@ impl Solver {
         };
 
         let subsets = {
-            let mut subsets: [Vec<usize>; ALL_ROLLS_COUNT] = std::array::from_fn(|_| Vec::new());
+            let mut subsets: Box<[Vec<usize>; ALL_ROLLS_COUNT]> =
+                Box::new(std::array::from_fn(|_| Vec::new()));
             for (i, rolls) in all_rolls.iter().enumerate() {
                 for (j, other) in all_rolls.iter().enumerate() {
                     if (MIN_DICE..=MAX_DICE).all(|target| {
@@ -138,7 +139,7 @@ impl Solver {
         // prob[rolls] := サイコロを1回振って rolls が出る確率
         let prob = {
             // f[rolls] := サイコロの出目が rolls になる確率
-            let mut prob = [0.0; ALL_ROLLS_COUNT];
+            let mut prob = Box::new([0.0; ALL_ROLLS_COUNT]);
             for (i, rolls) in all_rolls.iter().enumerate() {
                 let n = rolls.len();
                 let mut hist = [0; MAX_DICE + 1];
@@ -153,7 +154,7 @@ impl Solver {
         };
 
         // dp[achihved][upper]
-        let mut dp = [[0.0; BONUS_BORDER + 1]; 1 << HAND_COUNT];
+        let mut dp = Box::new([[0.0; BONUS_BORDER + 1]; 1 << HAND_COUNT]);
         for achieved in (0..1 << HAND_COUNT).rev() {
             eprintln!("{achieved}");
             for upper in (0..=BONUS_BORDER).rev() {
@@ -184,12 +185,13 @@ impl Solver {
                         );
                     }
                 }
+
                 for attempt in (0..MAX_ATTEMPTS).rev() {
                     for keep in 0..ALL_ROLLS_COUNT {
                         for &s in &rolls_by_size[ROLLS_SIZE - all_rolls[keep].len()] {
                             let mut max_ev = 0.0;
-                            for &t in &subsets[s] {
-                                max_ev.setmax(dp2[cup[keep][t]][attempt + 1]);
+                            for &t in &subsets[cup[keep][s]] {
+                                max_ev.setmax(dp2[t][attempt + 1]);
                             }
                             dp2[keep][attempt] += prob[s] * max_ev;
                         }
@@ -198,6 +200,7 @@ impl Solver {
                 dp[achieved][upper] = dp2[EMPTY_ROLLS][0];
             }
         }
+        eprintln!("{}", dp[0][0]);
 
         Self {
             dp,
@@ -251,15 +254,15 @@ impl YachtAction for Solver {
             for keep in 0..ALL_ROLLS_COUNT {
                 for &s in &self.rolls_by_size[ROLLS_SIZE - self.all_rolls[keep].len()] {
                     let mut max_ev = 0.0;
-                    for &t in &self.subsets[s] {
+                    for &t in &self.subsets[self.cup[keep][s]] {
                         if attempt == current_attempt
                             && self.all_rolls[keep] == current_keep
                             && self.all_rolls[s] == current_rolls
-                            && max.setmax(dp2[self.cup[keep][t]][attempt + 1])
+                            && max.setmax(dp2[t][attempt + 1])
                         {
                             selected = t;
                         }
-                        max_ev.setmax(dp2[self.cup[keep][t]][attempt + 1]);
+                        max_ev.setmax(dp2[t][attempt + 1]);
                     }
                     dp2[keep][attempt] += self.prob[s] * max_ev;
                 }
@@ -419,22 +422,20 @@ impl Simulator {
                 Self::dice_str(&current_keep),
                 Self::dice_str(&current_rolls)
             );
-            let keep = solver.select_keep(
+            current_keep = solver.select_keep(
                 self.achieved,
-                self.upper(),
+                self.upper_score(),
                 &current_keep,
                 &current_rolls,
                 current_attempt,
             );
-            current_keep.extend(keep.iter());
-            current_keep.sort();
             eprintln!("keep : [{}]", Self::dice_str(&current_keep),);
             if current_keep.len() == ROLLS_SIZE {
                 break;
             }
         }
         let rolls = current_keep;
-        let hand = solver.select_hand(self.achieved, self.upper(), &rolls);
+        let hand = solver.select_hand(self.achieved, self.upper_score(), &rolls);
         eprintln!("selected hand: {hand}");
         let score = hand.score(&rolls);
         self.scores[hand as usize] += score;
@@ -447,7 +448,7 @@ impl Simulator {
             };
             eprintln!("{:<10}: {score_str}", hand.to_string());
             if matches!(hand, Hand::Six) {
-                let bonus = if self.upper() >= BONUS_BORDER {
+                let bonus = if self.upper_score() >= BONUS_BORDER {
                     BONUS
                 } else {
                     0
@@ -458,21 +459,20 @@ impl Simulator {
             }
         }
         eprintln!("---------");
-        eprintln!(
-            "{:<10}: {}",
-            "total",
-            self.scores.iter().sum::<usize>()
-                + if self.upper() >= BONUS_BORDER {
-                    BONUS
-                } else {
-                    0
-                }
-        );
+        eprintln!("{:<10}: {}", "total", self.total_score());
     }
-    fn upper(&self) -> usize {
+    fn upper_score(&self) -> usize {
         (Hand::Ace as usize..=Hand::Six as usize)
             .map(|i| self.scores[i])
             .sum()
+    }
+    fn total_score(&self) -> usize {
+        self.scores.iter().sum::<usize>()
+            + if self.upper_score() >= BONUS_BORDER {
+                BONUS
+            } else {
+                0
+            }
     }
     fn dice(n: usize) -> Vec<usize> {
         let mut rng = rand::thread_rng();
@@ -493,12 +493,18 @@ impl Simulator {
 
 fn main() {
     let solver = Solver::new();
-    let mut simulator = Simulator::new();
-    for turn in 0..HAND_COUNT {
-        eprintln!("turn #{turn}");
-        simulator.advance(&solver);
-        if turn < HAND_COUNT - 1 {
-            println!();
+
+    let mut score_sum = 0;
+    for it in 1..=1000000 {
+        let mut simulator = Simulator::new();
+        for turn in 0..HAND_COUNT {
+            eprintln!("turn #{turn}");
+            simulator.advance(&solver);
+            if turn < HAND_COUNT - 1 {
+                eprintln!();
+            }
         }
+        score_sum += simulator.total_score();
+        println!("iter = {it}, avg = {}", score_sum as f64 / it as f64);
     }
 }
