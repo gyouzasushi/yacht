@@ -1,3 +1,5 @@
+use core::fmt;
+use rand::Rng;
 use std::collections::HashMap;
 use strum::IntoEnumIterator;
 
@@ -34,18 +36,18 @@ const BONUS: usize = 35;
 const FACTORIAL: [usize; ROLLS_SIZE + 1] = [1, 1, 2, 6, 24, 120];
 const POW6: [usize; ROLLS_SIZE + 1] = [1, 6, 36, 216, 1296, 7776];
 const EMPTY_ROLLS: usize = 0;
-const EPS: f64 = 1e-9;
+const DICE_CHAR: [&str; MAX_DICE + 1] = ["", "⚀", "⚁", "⚂", "⚃", "⚄", "⚅"];
 
 trait YachtAction {
     fn select_keep(
         &self,
-        achived: usize,
+        achieved: usize,
         upper: usize,
         current_keep: &[usize],
         current_rolls: &[usize],
         current_attempt: usize,
     ) -> Vec<usize>;
-    fn select_hand(&self, achived: usize, upper: usize, rolls: &[usize]) -> Hand;
+    fn select_hand(&self, achieved: usize, upper: usize, rolls: &[usize]) -> Hand;
 }
 
 struct Solver {
@@ -152,14 +154,15 @@ impl Solver {
 
         // dp[achihved][upper]
         let mut dp = [[0.0; BONUS_BORDER + 1]; 1 << HAND_COUNT];
-        for achived in (0..1 << HAND_COUNT).rev() {
+        for achieved in (0..1 << HAND_COUNT).rev() {
+            eprintln!("{achieved}");
             for upper in (0..=BONUS_BORDER).rev() {
                 // dp2[rolls][attempt]
                 let mut dp2 = [[0.0; MAX_ATTEMPTS + 1]; ALL_ROLLS_COUNT];
                 for rolls in 0..ALL_ROLLS_COUNT {
                     for hand in Hand::iter() {
                         let hand_usize = hand as usize;
-                        if (achived >> hand_usize & 1) != 0 {
+                        if (achieved >> hand_usize & 1) != 0 {
                             continue;
                         }
                         let score = hand.score(&all_rolls[rolls]);
@@ -175,7 +178,7 @@ impl Solver {
                             0
                         };
                         dp2[rolls][MAX_ATTEMPTS].setmax(
-                            dp[achived | 1 << hand_usize][next_upper.min(BONUS_BORDER)]
+                            dp[achieved | 1 << hand_usize][next_upper.min(BONUS_BORDER)]
                                 + score as f64
                                 + bonus as f64,
                         );
@@ -192,7 +195,7 @@ impl Solver {
                         }
                     }
                 }
-                dp[achived][upper] = dp2[EMPTY_ROLLS][0];
+                dp[achieved][upper] = dp2[EMPTY_ROLLS][0];
             }
         }
 
@@ -209,7 +212,7 @@ impl Solver {
 impl YachtAction for Solver {
     fn select_keep(
         &self,
-        achived: usize,
+        achieved: usize,
         upper: usize,
         current_keep: &[usize],
         current_rolls: &[usize],
@@ -219,7 +222,7 @@ impl YachtAction for Solver {
         for rolls in 0..ALL_ROLLS_COUNT {
             for hand in Hand::iter() {
                 let hand_usize = hand as usize;
-                if (achived >> hand_usize & 1) != 0 {
+                if (achieved >> hand_usize & 1) != 0 {
                     continue;
                 }
                 let score = hand.score(&self.all_rolls[rolls]);
@@ -235,7 +238,7 @@ impl YachtAction for Solver {
                     0
                 };
                 dp2[rolls][MAX_ATTEMPTS].setmax(
-                    self.dp[achived | 1 << hand_usize][next_upper.min(BONUS_BORDER)]
+                    self.dp[achieved | 1 << hand_usize][next_upper.min(BONUS_BORDER)]
                         + score as f64
                         + bonus as f64,
                 );
@@ -265,13 +268,13 @@ impl YachtAction for Solver {
         self.all_rolls[selected].clone()
     }
 
-    fn select_hand(&self, achived: usize, upper: usize, rolls: &[usize]) -> Hand {
-        assert_ne!(achived, (1 << HAND_COUNT) - 1);
+    fn select_hand(&self, achieved: usize, upper: usize, rolls: &[usize]) -> Hand {
+        assert_ne!(achieved, (1 << HAND_COUNT) - 1);
         let mut selected = Hand::Ace;
-        let mut max = 0.0;
+        let mut max = f64::MIN;
         for hand in Hand::iter() {
             let hand_usize = hand as usize;
-            if (achived >> hand_usize & 1) != 0 {
+            if (achieved >> hand_usize & 1) != 0 {
                 continue;
             }
             let score = hand.score(rolls);
@@ -286,7 +289,7 @@ impl YachtAction for Solver {
                 0
             };
             if max.setmax(
-                self.dp[achived | 1 << hand_usize][next_upper.min(BONUS_BORDER)]
+                self.dp[achieved | 1 << hand_usize][next_upper.min(BONUS_BORDER)]
                     + score as f64
                     + bonus as f64,
             ) {
@@ -297,7 +300,7 @@ impl YachtAction for Solver {
     }
 }
 
-#[derive(Clone, Copy, strum::EnumIter)]
+#[derive(Clone, Copy, Debug, strum::EnumIter)]
 enum Hand {
     Ace,
     Deuce,
@@ -311,6 +314,25 @@ enum Hand {
     ShortStraight,
     BigStraight,
     Yacht,
+}
+impl fmt::Display for Hand {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Hand::Ace => write!(f, "Ace"),
+            Hand::Deuce => write!(f, "Deuce"),
+            Hand::Trey => write!(f, "Trey"),
+            Hand::Four => write!(f, "Four"),
+            Hand::Five => write!(f, "Five"),
+            Hand::Six => write!(f, "Six"),
+            Hand::Choice => write!(f, "Choice"),
+            Hand::FourDice => write!(f, "FourDice"),
+            Hand::FullHouse => write!(f, "FullHouce"),
+            Hand::ShortStraight => write!(f, "S.Straight"),
+            Hand::BigStraight => write!(f, "B.Straight"),
+            Hand::Yacht => write!(f, "Yacht"),
+        }?;
+        Ok(())
+    }
 }
 
 impl Hand {
@@ -377,6 +399,106 @@ impl Hand {
     }
 }
 
+struct Simulator {
+    achieved: usize,
+    scores: [usize; HAND_COUNT],
+}
+impl Simulator {
+    fn new() -> Self {
+        Self {
+            achieved: 0,
+            scores: [0; HAND_COUNT],
+        }
+    }
+    fn advance<Solver: YachtAction>(&mut self, solver: &Solver) {
+        let mut current_keep: Vec<usize> = vec![];
+        for current_attempt in 0..MAX_ATTEMPTS {
+            let current_rolls = Self::dice(ROLLS_SIZE - current_keep.len());
+            eprintln!(
+                "rolls: [{}] {}",
+                Self::dice_str(&current_keep),
+                Self::dice_str(&current_rolls)
+            );
+            let keep = solver.select_keep(
+                self.achieved,
+                self.upper(),
+                &current_keep,
+                &current_rolls,
+                current_attempt,
+            );
+            current_keep.extend(keep.iter());
+            current_keep.sort();
+            eprintln!("keep : [{}]", Self::dice_str(&current_keep),);
+            if current_keep.len() == ROLLS_SIZE {
+                break;
+            }
+        }
+        let rolls = current_keep;
+        let hand = solver.select_hand(self.achieved, self.upper(), &rolls);
+        eprintln!("selected hand: {hand}");
+        let score = hand.score(&rolls);
+        self.scores[hand as usize] += score;
+        self.achieved |= 1 << hand as usize;
+        for hand in Hand::iter() {
+            let score_str = if (self.achieved >> hand as usize & 1) == 0 {
+                "-".to_string()
+            } else {
+                format!("{}", self.scores[hand as usize])
+            };
+            eprintln!("{:<10}: {score_str}", hand.to_string());
+            if matches!(hand, Hand::Six) {
+                let bonus = if self.upper() >= BONUS_BORDER {
+                    BONUS
+                } else {
+                    0
+                };
+                eprintln!("---------");
+                eprintln!("{:<10}: {bonus}", "bonus");
+                eprintln!("---------");
+            }
+        }
+        eprintln!("---------");
+        eprintln!(
+            "{:<10}: {}",
+            "total",
+            self.scores.iter().sum::<usize>()
+                + if self.upper() >= BONUS_BORDER {
+                    BONUS
+                } else {
+                    0
+                }
+        );
+    }
+    fn upper(&self) -> usize {
+        (Hand::Ace as usize..=Hand::Six as usize)
+            .map(|i| self.scores[i])
+            .sum()
+    }
+    fn dice(n: usize) -> Vec<usize> {
+        let mut rng = rand::thread_rng();
+        let mut dice = (0..n)
+            .map(|_| rng.gen_range(MIN_DICE..=MAX_DICE))
+            .collect::<Vec<_>>();
+        dice.sort();
+        dice
+    }
+    fn dice_str(rolls: &[usize]) -> String {
+        rolls
+            .iter()
+            .map(|&roll| DICE_CHAR[roll])
+            .collect::<Vec<&str>>()
+            .join(" ")
+    }
+}
+
 fn main() {
     let solver = Solver::new();
+    let mut simulator = Simulator::new();
+    for turn in 0..HAND_COUNT {
+        eprintln!("turn #{turn}");
+        simulator.advance(&solver);
+        if turn < HAND_COUNT - 1 {
+            println!();
+        }
+    }
 }
