@@ -1,0 +1,618 @@
+<!DOCTYPE html>
+<html lang="ja" data-engine="yacht.wasm">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#12151a">
+<title>Yacht</title>
+<style>
+:root {
+  --bg: #12151a; --panel: #1b2027; --panel2: #232a33; --line: #2f3843;
+  --text: #e8ecf1; --dim: #8b96a3;
+  --p0: #ff7a59; --p1: #4da3ff;
+  --brilliant: #1fc6c0; --best: #7fc241; --excellent: #7fc241; --good: #6f9c58;
+  --inaccuracy: #f2c037; --mistake: #f08a2e; --blunder: #e5484d;
+  --die: 72px; --gap: 14px;
+}
+* { box-sizing: border-box; }
+html { touch-action: manipulation; -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; }
+body {
+  margin: 0; background: var(--bg); color: var(--text);
+  font: 15px/1.5 "Hiragino Sans", "Noto Sans JP", system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+button { font: inherit; color: inherit; cursor: pointer; }
+button:disabled { cursor: default; }
+.die, .roll, .sheets, .seg, .menu { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+
+header { padding: 18px 24px 6px; max-width: 1180px; margin: 0 auto; }
+.versus { display: grid; grid-template: "p0 bar p1" / auto 1fr auto; gap: 16px; align-items: center; }
+.plate { display: flex; flex-direction: column; min-width: 96px; }
+.plate.p0 { grid-area: p0; }
+.plate.p1 { grid-area: p1; align-items: flex-end; }
+.plate .who { font-size: 12px; color: var(--dim); letter-spacing: .08em; white-space: nowrap; }
+.plate .score { font-size: 34px; font-weight: 700; line-height: 1.1; }
+.plate.p0 .score { color: var(--p0); } .plate.p1 .score { color: var(--p1); }
+.plate.active .who { color: var(--text); }
+.plate.active .who::before { content: "● "; }
+.plate.p0.active .who::before { color: var(--p0); } .plate.p1.active .who::before { color: var(--p1); }
+
+.bar { grid-area: bar; position: relative; height: 40px; border-radius: 8px; overflow: hidden; background: var(--p1); }
+.bar .fill {
+  position: absolute; inset: 0 auto 0 0; width: 50%; background: var(--p0);
+  transition: width .7s cubic-bezier(.3, 1.6, .5, 1);
+}
+.bar .fill::after {
+  content: ""; position: absolute; top: 0; bottom: 0; right: -2px; width: 4px; background: #fff;
+}
+.bar .mid { position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: rgba(0,0,0,.35); }
+.bar .pct { position: absolute; top: 0; line-height: 40px; font-weight: 700; color: #14171c; padding: 0 12px; }
+.bar .pct.l { left: 0; } .bar .pct.r { right: 0; }
+#spark { display: block; width: 100%; height: 44px; margin-top: 8px; }
+
+main {
+  display: grid; grid-template-columns: 330px 1fr 300px; gap: 18px;
+  max-width: 1180px; margin: 0 auto; padding: 12px 24px 32px; align-items: start;
+}
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
+
+.sheets { display: grid; overflow: hidden; }
+table.sheet { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.sheet col.num { width: 72px; }
+.sheet th, .sheet td { padding: 5px 12px; text-align: right; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.sheet th:first-child, .sheet td:first-child { text-align: left; }
+.sheet thead th { font-size: 12px; color: var(--dim); font-weight: 500; }
+.sheet thead th.p0 { color: var(--p0); } .sheet thead th.p1 { color: var(--p1); }
+.sheet + .sheet thead { display: none; }
+.sheet tr.sub td { color: var(--dim); font-size: 13px; background: var(--panel2); }
+.sheet tr.total td { font-weight: 700; border-bottom: 0; font-size: 17px; }
+.sheet td.open { color: #46515e; }
+.sheet tr.pick { cursor: pointer; }
+.sheet td.pick { padding: 2px 6px; }
+.sheet td.pick button {
+  width: 100%; text-align: right; padding: 2px 6px; border-radius: 6px;
+  background: transparent; border: 1px dashed var(--dim); color: var(--dim);
+}
+.sheet tr.pick:active button { background: var(--mover); border-color: var(--mover); border-style: solid; color: #14171c; font-weight: 700; }
+@media (hover: hover) {
+  .sheet tr.pick:hover button { background: var(--mover); border-color: var(--mover); border-style: solid; color: #14171c; font-weight: 700; }
+}
+.sheet td.fresh { animation: flash 1s; }
+@keyframes flash { from { background: rgba(255,255,255,.3); } to { background: transparent; } }
+
+.table { padding: 26px 20px 22px; min-height: 420px; display: flex; flex-direction: column; align-items: center; }
+.turn { color: var(--dim); font-size: 13px; letter-spacing: .1em; }
+.dice { display: flex; gap: var(--gap); height: calc(var(--die) * 1.65); align-items: flex-end; margin-top: 8px; }
+.die {
+  flex: none; width: var(--die); height: var(--die); border-radius: calc(var(--die) * .19);
+  background: #f4f1ea; border: 0; padding: calc(var(--die) * .14);
+  display: grid; grid-template: repeat(3, 1fr) / repeat(3, 1fr);
+  box-shadow: 0 4px 0 #b9b3a4, 0 8px 14px rgba(0,0,0,.4);
+  transition: transform .18s, box-shadow .18s;
+}
+.die i {
+  width: calc(var(--die) * .17); height: calc(var(--die) * .17); border-radius: 50%;
+  background: #23272e; place-self: center; visibility: hidden;
+}
+.die i.on { visibility: visible; }
+.die.held { transform: translateY(calc(var(--die) * -.42)); box-shadow: 0 4px 0 var(--mover), 0 0 0 3px var(--mover); }
+.die.rolled { animation: tumble .45s; }
+.die.ghost { background: transparent; box-shadow: none; border: 2px dashed var(--line); }
+@keyframes tumble {
+  0% { transform: translateY(calc(var(--die) * -.64)) rotate(-200deg) scale(.7); opacity: .2; }
+  70% { transform: translateY(4px) rotate(12deg); opacity: 1; }
+  100% { transform: none; }
+}
+.roll {
+  margin-top: 26px; padding: 12px 34px; border-radius: 999px; border: 0;
+  background: var(--mover); color: #14171c; font-weight: 700; font-size: 17px;
+  display: flex; align-items: center; gap: 10px; transition: transform .1s;
+}
+.roll:active:not(:disabled) { transform: scale(.95); }
+.roll:disabled { background: var(--panel2); color: var(--dim); }
+.roll .left { display: flex; gap: 4px; }
+.roll .left b { width: 8px; height: 8px; border-radius: 50%; background: currentColor; opacity: .25; }
+.roll .left b.on { opacity: 1; }
+
+.verdict { height: 96px; margin-top: 22px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; }
+.verdict .big { font-size: 30px; font-weight: 800; display: flex; align-items: center; gap: 12px; animation: pop .35s cubic-bezier(.3, 1.8, .5, 1); }
+.verdict .alt { color: var(--dim); font-size: 13px; display: flex; align-items: center; gap: 6px; }
+@keyframes pop { from { transform: scale(.5); opacity: 0; } to { transform: none; opacity: 1; } }
+
+.badge {
+  display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%;
+  font-size: 12px; font-weight: 800; color: #fff; flex: none; font-style: normal;
+}
+.big .badge { width: 38px; height: 38px; font-size: 18px; }
+.g-brilliant { color: var(--brilliant); } .badge.g-brilliant { background: var(--brilliant); color: #fff; }
+.g-best { color: var(--best); } .badge.g-best { background: var(--best); color: #fff; }
+.g-excellent { color: var(--excellent); } .badge.g-excellent { background: var(--excellent); color: #fff; }
+.g-good { color: var(--good); } .badge.g-good { background: var(--good); color: #fff; }
+.g-inaccuracy { color: var(--inaccuracy); } .badge.g-inaccuracy { background: var(--inaccuracy); color: #14171c; }
+.g-mistake { color: var(--mistake); } .badge.g-mistake { background: var(--mistake); color: #fff; }
+.g-blunder { color: var(--blunder); } .badge.g-blunder { background: var(--blunder); color: #fff; }
+
+.log { min-height: 420px; max-height: 560px; overflow-y: auto; padding: 6px 0; }
+.log .row { display: grid; grid-template-columns: 4px 1fr auto; gap: 10px; align-items: center; padding: 6px 12px 6px 0; }
+.log .row .side { align-self: stretch; border-radius: 0 3px 3px 0; }
+.log .row.p0 .side { background: var(--p0); } .log .row.p1 .side { background: var(--p1); }
+.log .row .alt { grid-column: 2 / 4; color: var(--dim); font-size: 12px; display: flex; align-items: center; gap: 6px; }
+.log .sep { color: var(--dim); font-size: 11px; letter-spacing: .1em; padding: 8px 14px 2px; }
+.move { display: flex; align-items: center; gap: 4px; min-height: 22px; }
+.mini {
+  width: 20px; height: 20px; border-radius: 4px; background: #f4f1ea; color: #23272e;
+  display: inline-grid; place-items: center; font-size: 12px; font-weight: 800; flex: none;
+}
+.move .none { color: var(--dim); }
+
+.overlay { position: fixed; inset: 0; background: rgba(10,12,15,.78); display: flex; overflow-y: auto; padding: 10px 0; }
+.overlay[hidden] { display: none; }
+.dialog {
+  background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 28px 32px;
+  width: min(560px, calc(100vw - 20px)); margin: auto;
+}
+.dialog h1 { margin: 0 0 4px; font-size: 26px; }
+.result { font-size: 15px; color: var(--dim); margin-bottom: 14px; }
+.review { width: 100%; border-collapse: collapse; margin-bottom: 20px; }
+.review td { padding: 3px 8px; text-align: right; }
+.review td:nth-child(2) { text-align: left; width: 100%; }
+.review td.p0 { color: var(--p0); font-weight: 700; } .review td.p1 { color: var(--p1); font-weight: 700; }
+.seat { display: grid; grid-template-columns: 48px 1fr; align-items: start; margin-top: 12px; }
+.seat .label { font-weight: 700; height: 44px; display: flex; align-items: center; }
+.seat.p0 .label { color: var(--p0); } .seat.p1 .label { color: var(--p1); }
+.choices { display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap; }
+.cpu { display: flex; align-items: center; gap: 8px; flex: 1; }
+.cpu .cap { color: var(--dim); font-size: 12px; letter-spacing: .08em; }
+.cpu .seg { flex: 1; }
+.seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; background: var(--panel2); border-radius: 10px; padding: 3px; }
+.seg button { border: 0; background: transparent; height: 38px; padding: 0 12px; border-radius: 8px; color: var(--dim); white-space: nowrap; }
+.seg button.on { background: var(--text); color: #14171c; font-weight: 700; }
+.start { margin-top: 24px; width: 100%; padding: 12px; border: 0; border-radius: 10px; background: var(--text); color: #14171c; font-weight: 800; font-size: 16px; }
+.start:disabled { background: linear-gradient(90deg, var(--line) var(--loaded, 0%), var(--panel2) 0); color: var(--dim); }
+.resuming .seat { display: none; }
+.menu { position: fixed; right: 16px; bottom: 14px; background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; color: var(--dim); }
+
+@media (max-width: 1100px) {
+  :root { --die: min(72px, calc((100vw - 76px) / 5)); --gap: 8px; }
+  header { max-width: 560px; padding: 12px 10px 4px; }
+  main { grid-template-columns: minmax(0, 1fr); max-width: 560px; padding: 8px 10px 16px; gap: 10px; }
+  .table { order: -1; min-height: 0; padding: 14px 12px 10px; }
+  .roll { margin-top: 16px; }
+  .verdict { height: 64px; margin-top: 10px; }
+  .verdict .big { font-size: 24px; gap: 10px; }
+  .big .badge { width: 30px; height: 30px; font-size: 14px; }
+  .sheets { grid-template-columns: 1fr 1fr; }
+  .sheet + .sheet { border-left: 1px solid var(--line); }
+  .sheet + .sheet thead { display: table-header-group; }
+  .sheet th, .sheet td { height: 36px; padding-top: 0; padding-bottom: 0; }
+  .sheet thead th { height: 28px; }
+  .sheet tr.sub td, .sheet tr.total td { border-bottom: 0; }
+  .log { min-height: 0; max-height: 320px; }
+  .menu { position: static; display: block; margin: 0 auto 24px; }
+}
+@media (max-width: 480px) {
+  :root { --die: min(60px, calc((100vw - 76px) / 5)); }
+  header { padding: 10px 10px 4px; }
+  .versus { grid-template: "p0 p1" "bar bar" / 1fr 1fr; gap: 6px 12px; }
+  .plate { min-width: 0; flex-direction: row; align-items: baseline; gap: 8px; }
+  .plate.p1 { flex-direction: row-reverse; align-items: baseline; }
+  .plate .score { font-size: 20px; line-height: 26px; }
+  .bar { height: 30px; }
+  .bar .pct { line-height: 30px; padding: 0 10px; font-size: 14px; }
+  #spark { height: 18px; margin-top: 4px; }
+  .table { position: relative; padding: 10px 12px 8px; }
+  .turn { position: absolute; top: 5px; left: 0; right: 0; text-align: center; font-size: 11px; line-height: 14px; }
+  .dice { margin-top: 0; }
+  .roll { margin-top: 12px; padding: 10px 30px; font-size: 16px; }
+  .verdict { flex-direction: row; height: 36px; margin-top: 8px; gap: 10px; }
+  .verdict .big { font-size: 18px; gap: 8px; }
+  .big .badge { width: 26px; height: 26px; font-size: 13px; }
+  .verdict .alt { gap: 4px; }
+  .sheet th, .sheet td { height: 34px; }
+  .sheet thead th { height: 24px; }
+  .sheet { font-size: 13px; }
+  .sheet col.num { width: 40px; }
+  .sheet th, .sheet td { padding-left: 6px; padding-right: 6px; }
+  .sheet th:first-child, .sheet td:first-child { padding-left: 10px; }
+  .sheet tr.sub td { font-size: 11px; }
+  .sheet tr.total td { font-size: 15px; }
+  .sheet td.pick { padding: 0 3px; }
+  .sheet td.pick button { padding: 2px 4px; }
+  .verdict .alt { font-size: 12px; }
+  .dialog { padding: 20px 16px; }
+  .seg button { font-size: 13px; padding: 0 6px; }
+}
+@media (max-width: 380px) {
+  .sheet { font-size: 12px; }
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="versus">
+    <div class="plate p0" id="plate0"><span class="who"></span><span class="score">0</span></div>
+    <div class="bar"><div class="fill" id="fill"></div><div class="mid"></div><span class="pct l" id="pct0"></span><span class="pct r" id="pct1"></span></div>
+    <div class="plate p1" id="plate1"><span class="who"></span><span class="score">0</span></div>
+  </div>
+  <svg id="spark" preserveAspectRatio="none" viewBox="0 0 100 44"></svg>
+</header>
+<main>
+  <section class="panel sheets" id="sheet"></section>
+  <section class="panel table" id="table">
+    <div class="turn" id="turn"></div>
+    <div class="dice" id="dice"></div>
+    <button class="roll" id="roll"><span>振る</span><span class="left" id="left"></span></button>
+    <div class="verdict" id="verdict"></div>
+  </section>
+  <section class="panel log" id="log"></section>
+</main>
+<button class="menu" id="menu">対局設定</button>
+<div class="overlay" id="overlay">
+  <div class="dialog">
+    <h1 id="headline">Yacht</h1>
+    <div class="result" id="result"></div>
+    <table class="review" id="review"></table>
+    <div class="seat p0" data-seat="0"><span class="label">先手</span><div class="choices"></div></div>
+    <div class="seat p1" data-seat="1"><span class="label">後手</span><div class="choices"></div></div>
+    <button class="start" id="start">対局開始</button>
+  </div>
+</div>
+<script>
+const CATS = ["エース", "デュース", "トレイ", "フォー", "ファイブ", "シックス", "チョイス", "フォーダイス", "フルハウス", "S.ストレート", "B.ストレート", "ヨット"];
+const LEVELS = [["normal", "ふつう"], ["strong", "つよい"], ["max", "超つよい"]];
+const KIND_NAME = { human: "プレイヤー", ...Object.fromEntries(LEVELS.map(([k, name]) => [k, "CPU " + name])) };
+const GRADES = [
+  ["brilliant", "Brilliant", "!!"], ["best", "Best", "★"], ["excellent", "Excellent", "!"], ["good", "Good", "✓"],
+  ["inaccuracy", "Inaccuracy", "?!"], ["mistake", "Mistake", "?"], ["blunder", "Blunder", "??"],
+];
+const GRADE = Object.fromEntries(GRADES.map(g => [g[0], g]));
+const PIPS = [[], [4], [0, 8], [0, 4, 8], [0, 2, 6, 8], [0, 2, 4, 6, 8], [0, 2, 3, 5, 6, 8]];
+const SEATS = ["先手", "後手"];
+// サーバなしで動く版では、エンジン (WASM) の場所が入っている。無ければ、対局はこのページを配ったサーバが持つ。
+const ENGINE = document.documentElement.dataset.engine;
+const SUPPORTED = !ENGINE || ("WebAssembly" in window && "DecompressionStream" in window);
+const SAVE = "yacht.game";
+const $ = id => document.getElementById(id);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+let S = null;
+let held = [];
+let token = 0;
+let busy = false;
+let wasm = null;                            // 起こしたエンジン
+let engine = null;                          // そのうち、表を読み終えて対局に使えるもの
+let loaded = 0;                             // 表を読み込めた割合。失敗したら null
+let record = { seed: [0, 0], calls: [] };   // エンジンで進めている対局の、乱数の種と通った要求
+const seats = (() => {
+  try {
+    const saved = JSON.parse(localStorage.getItem("yacht.seats"));
+    if (saved.length === 2 && saved.every(k => k in KIND_NAME)) return saved;
+  } catch {}
+  return ["human", "max"];
+})();
+
+const badge = g => `<i class="badge g-${g}">${GRADE[g][2]}</i>`;
+const mini = dice => dice.length ? dice.map(v => `<span class="mini">${v}</span>`).join("") : `<span class="none">全部振り直す</span>`;
+const moveHtml = (a, pts) => a.type === "keep" ? mini(a.dice) : `<span>${CATS[a.cat]}${pts === undefined ? "" : " " + pts}</span>`;
+const lossText = n => `−${(n.loss * 100).toFixed(1)}%`;
+const isHuman = () => S && !S.over && S.players[S.mover].kind === "human";
+
+function renderHeader() {
+  for (const i of [0, 1]) {
+    const el = $("plate" + i);
+    el.querySelector(".who").textContent = `${SEATS[i]} ${KIND_NAME[S.players[i].kind]}`;
+    el.querySelector(".score").textContent = S.players[i].total;
+    el.classList.toggle("active", !S.over && S.mover === i);
+  }
+  const p = S.p0 * 100;
+  $("fill").style.width = p + "%";
+  $("pct0").textContent = p.toFixed(1) + "%";
+  $("pct1").textContent = (100 - p).toFixed(1) + "%";
+  const n = Math.max(S.hist.length - 1, 1);
+  const pts = S.hist.map((v, i) => `${(i / n * 100).toFixed(2)},${(44 - v * 44).toFixed(2)}`);
+  const end = ((S.hist.length - 1) / n * 100).toFixed(2);
+  $("spark").innerHTML =
+    `<polygon points="0,44 ${pts.join(" ")} ${end},44" fill="rgba(255,122,89,.3)"/>` +
+    `<polygon points="0,0 ${pts.join(" ")} ${end},0" fill="rgba(77,163,255,.3)"/>` +
+    `<line x1="0" x2="100" y1="22" y2="22" stroke="#2f3843" stroke-width="1" vector-effect="non-scaling-stroke"/>` +
+    `<polyline points="${pts.join(" ")}" fill="none" stroke="#e8ecf1" stroke-width="1.5" vector-effect="non-scaling-stroke"/>`;
+}
+
+function renderSheet(fresh) {
+  const pickable = c => isHuman() && S.preview[c] !== null && !busy;
+  const cell = (i, c) => {
+    const v = S.players[i].sheet[c];
+    if (v !== null) return `<td class="${fresh && fresh.player === i && fresh.action.cat === c ? "fresh" : ""}">${v}</td>`;
+    if (S.mover === i && pickable(c)) return `<td class="pick"><button>${S.preview[c]}</button></td>`;
+    return `<td class="open">·</td>`;
+  };
+  const row = c => `<tr ${pickable(c) ? `class="pick" data-cat="${c}"` : ""}><td>${CATS[c]}</td>${cell(0, c)}${cell(1, c)}</tr>`;
+  const bonus = i => S.players[i].upper >= 63 ? "+35" : `${S.players[i].upper}/63`;
+  const table = body =>
+    `<table class="sheet"><colgroup><col><col class="num"><col class="num"></colgroup>` +
+    `<thead><tr><th></th><th class="p0">先手</th><th class="p1">後手</th></tr></thead><tbody>${body}</tbody></table>`;
+  $("sheet").innerHTML =
+    table([0, 1, 2, 3, 4, 5].map(row).join("") + `<tr class="sub"><td>ボーナス</td><td>${bonus(0)}</td><td>${bonus(1)}</td></tr>`) +
+    table([6, 7, 8, 9, 10, 11].map(row).join("") + `<tr class="total"><td>合計</td><td>${S.players[0].total}</td><td>${S.players[1].total}</td></tr>`);
+}
+
+function renderTable(rolled) {
+  $("table").style.setProperty("--mover", `var(--p${S.mover})`);
+  $("sheet").style.setProperty("--mover", `var(--p${S.mover})`);
+  $("turn").textContent = S.over ? "終局" : `${S.turn + 1} / 12`;
+  const canHold = isHuman() && S.decide && S.rolls < 3 && !busy;
+  const dice = S.dice.length ? S.dice : Array(5).fill(null);
+  $("dice").innerHTML = dice.map((d, i) => {
+    if (!d) return `<div class="die ghost"></div>`;
+    const cls = ["die", held[i] ? "held" : "", rolled && !d.held ? "rolled" : ""].join(" ");
+    const pips = Array.from({ length: 9 }, (_, k) => `<i class="${PIPS[d.v].includes(k) ? "on" : ""}"></i>`).join("");
+    return `<button class="${cls}" data-i="${i}" ${canHold ? "" : "disabled"}>${pips}</button>`;
+  }).join("");
+  $("roll").disabled = !isHuman() || S.rolls === 3 || busy;
+  $("left").innerHTML = [0, 1, 2].map(i => `<b class="${i < 3 - S.rolls ? "on" : ""}"></b>`).join("");
+}
+
+function renderVerdict(n) {
+  if (!n) return $("verdict").innerHTML = "";
+  const alt = n.best ? `<div class="alt">最善 ${moveHtml(n.best)} <span>${lossText(n)}</span></div>` : "";
+  $("verdict").innerHTML = `<div class="big g-${n.grade}">${badge(n.grade)}${GRADE[n.grade][1]}</div>${alt}`;
+}
+
+function renderLog() {
+  let html = "", turn = -1;
+  for (const n of S.log) {
+    if (n.turn !== turn) html += `<div class="sep">${(turn = n.turn) + 1} / 12</div>`;
+    const alt = n.best ? `<div class="alt">最善 ${moveHtml(n.best)} <span>${lossText(n)}</span></div>` : "";
+    html += `<div class="row p${n.player}"><span class="side"></span><div class="move">${moveHtml(n.action, n.action.type === "score" ? n.pts : undefined)}</div>${badge(n.grade)}${alt}</div>`;
+  }
+  $("log").innerHTML = html;
+  $("log").scrollTop = $("log").scrollHeight;
+}
+
+function renderStart() {
+  const loading = ENGINE && !engine && loaded !== null;
+  const percent = Math.floor(loaded * 100);
+  $("start").disabled = loading || !SUPPORTED;
+  $("start").style.setProperty("--loaded", percent + "%");
+  $("start").textContent =
+    !SUPPORTED ? "このブラウザでは動きません" : loading ? `読み込み中 ${percent}%` : ENGINE && !engine ? "もう一度読み込む" : "対局開始";
+}
+
+function renderOverlay() {
+  renderStart();
+  $("overlay").classList.toggle("resuming", !!ENGINE && !engine && localStorage.getItem(SAVE) !== null);
+  document.querySelectorAll(".seat").forEach(el => {
+    const button = ([k, name]) => `<button data-kind="${k}" class="${seats[el.dataset.seat] === k ? "on" : ""}">${name}</button>`;
+    el.querySelector(".choices").innerHTML =
+      `<div class="seg">${button(["human", KIND_NAME.human])}</div>` +
+      `<div class="cpu"><span class="cap">CPU</span><div class="seg">${LEVELS.map(button).join("")}</div></div>`;
+  });
+  const over = S && S.over;
+  $("review").hidden = $("result").hidden = !over;
+  $("headline").textContent = "Yacht";
+  if (!over) return;
+  const [a, b] = [S.players[0].total, S.players[1].total];
+  $("headline").textContent = a === b ? "引き分け" : `${SEATS[a > b ? 0 : 1]}の勝ち`;
+  $("result").textContent = `${a} – ${b}`;
+  const count = (i, g) => S.log.filter(n => n.player === i && n.grade === g).length;
+  $("review").innerHTML = GRADES.map(([g, name]) =>
+    `<tr><td class="p0">${count(0, g)}</td><td><span style="display:flex;gap:8px;align-items:center">${badge(g)}<span class="g-${g}">${name}</span></span></td><td class="p1">${count(1, g)}</td></tr>`).join("");
+}
+
+function render(prev) {
+  const added = prev ? S.log.slice(prev.log.length) : [];
+  const rolled = !prev || S.rolls !== prev.rolls || S.turn !== prev.turn || S.mover !== prev.mover;
+  held = S.dice.map(d => d.held);
+  renderHeader();
+  renderSheet(added.find(n => n.action.type === "score"));
+  renderTable(rolled && S.dice.length > 0);
+  if (added.length) renderVerdict(added[added.length - 1]);
+  if (!prev) renderVerdict(null);
+  renderLog();
+}
+
+function send(x, bytes) {
+  const at = x.buffer(bytes.length);
+  new Uint8Array(x.memory.buffer, at, bytes.length).set(bytes);
+}
+
+// エンジンに要求を出す。受け付けられなければ undefined。
+function ask(path, seed) {
+  send(engine, new TextEncoder().encode(path));
+  const length = engine.call(seed[0], seed[1]);
+  if (!length) return undefined;
+  const at = engine.buffer(length);
+  return JSON.parse(new TextDecoder().decode(new Uint8Array(engine.memory.buffer, at, length)));
+}
+
+// エンジンを起こして表を読ませる。表は一度取ってきたら Cache Storage に置き、次からはそこから読む。
+async function load() {
+  const x = wasm ??= (await WebAssembly.instantiate(await (await fetch(ENGINE)).arrayBuffer())).instance.exports;
+  const url = `tables-v${x.version()}.bin`;
+  const read = async res => {
+    x.begin();
+    try {
+      const reader = res.body.pipeThrough(new DecompressionStream("gzip")).getReader();
+      for (let part; !(part = await reader.read()).done;) {
+        // 展開した分がまとめて届くブラウザがあるので、エンジンへは小分けにして渡す
+        for (let i = 0; i < part.value.length; i += 65536) {
+          send(x, part.value.subarray(i, i + 65536));
+          loaded = x.feed();
+        }
+        renderStart();
+      }
+    } catch {
+      return false;
+    }
+    return x.finish() === 1;
+  };
+  const cache = await (async () => caches.open("yacht"))().catch(() => null);
+  const stored = cache && await cache.match(url);
+  if (stored) {
+    if (await read(stored)) return x;
+    await cache.delete(url);
+  }
+  const res = await fetch(url);
+  const copy = cache && res.clone();
+  if (!res.ok || !await read(res)) throw new Error(url);
+  if (copy) {
+    cache.put(url, copy).then(async () => {
+      for (const old of await cache.keys()) if (old.url !== new Request(url).url) cache.delete(old);
+      await navigator.storage?.persist?.();
+    }).catch(() => {});
+  }
+  return x;
+}
+
+// エンジンで進める対局は、乱数の種と通った要求の列として覚えておく。
+function local(path) {
+  const fresh = path.startsWith("/api/new");
+  const seed = fresh ? [...crypto.getRandomValues(new Uint32Array(2))] : record.seed;
+  const next = ask(path, seed);
+  if (next === undefined || path === "/api/state") return next;
+  if (fresh) record = { seed, calls: [] };
+  record.calls.push(path);
+  try { localStorage.setItem(SAVE, JSON.stringify({ ...record, state: next })); } catch {}
+  return next;
+}
+
+// 覚えておいた対局を最初から流し直す。同じ状態に戻らなければ捨てる。
+function restore() {
+  let same = false;
+  try {
+    const saved = JSON.parse(localStorage.getItem(SAVE));
+    let state;
+    for (const path of saved.calls) state = ask(path, saved.seed);
+    same = JSON.stringify(state) === JSON.stringify(saved.state);
+    if (same) record = { seed: saved.seed, calls: saved.calls };
+  } catch {}
+  if (!same) {
+    localStorage.removeItem(SAVE);
+    engine.reset();
+  }
+}
+
+// 対局の状態を返す。対局がなければ null、要求が通らなければ undefined。
+async function call(path) {
+  try {
+    if (ENGINE) return engine ? local(path) : undefined;
+    const res = await fetch(path);
+    return res.ok ? await res.json() : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+async function act(path) {
+  if (busy) return;
+  busy = true;
+  const mine = token;
+  const next = await call(path);
+  busy = false;
+  if (mine !== token) return;
+  if (!next) return resync(5);
+  const prev = S;
+  S = next;
+  render(prev);
+  drive();
+}
+
+// 状態を取り直して、そこから続ける
+async function resync(retries) {
+  const mine = ++token;
+  busy = false;
+  for (let i = 0; ; i++) {
+    const next = await call("/api/state");
+    if (mine !== token) return;
+    if (next === null) {
+      S = null;
+      renderOverlay();
+      $("overlay").hidden = false;
+      return;
+    }
+    if (next) {
+      const prev = S;
+      S = next;
+      if (!prev || JSON.stringify(prev) !== JSON.stringify(next)) render(prev);
+      return drive();
+    }
+    if (i === retries) return;
+    await sleep(2000);
+    if (mine !== token) return;
+  }
+}
+
+async function drive() {
+  const mine = token;
+  if (S.over) {
+    await sleep(1400);
+    if (mine === token) { renderOverlay(); $("overlay").hidden = false; }
+    return;
+  }
+  if (S.players[S.mover].kind === "human") return;
+  await sleep(S.decide ? 1000 : 650);
+  if (mine === token) act("/api/step");
+}
+
+document.addEventListener("touchstart", () => {}, { passive: true });
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && S && !S.over) resync(0);
+});
+$("dice").addEventListener("click", e => {
+  const b = e.target.closest(".die");
+  if (!b || b.disabled) return;
+  const i = +b.dataset.i;
+  held[i] = !held[i];
+  b.classList.remove("rolled");
+  b.classList.toggle("held", held[i]);
+});
+$("roll").addEventListener("click", () => {
+  const keep = S.rolls === 0 ? "" : S.dice.filter((_, i) => held[i]).map(d => d.v).join("");
+  if (keep.length === 5) return;
+  act("/api/roll?keep=" + keep);
+});
+$("sheet").addEventListener("click", e => {
+  const row = e.target.closest("tr[data-cat]");
+  if (row) act("/api/score?c=" + row.dataset.cat);
+});
+$("overlay").addEventListener("click", e => {
+  if (e.target === $("overlay") && S) $("overlay").hidden = true;
+  const b = e.target.closest("button[data-kind]");
+  if (!b) return;
+  seats[b.closest(".seat").dataset.seat] = b.dataset.kind;
+  localStorage.setItem("yacht.seats", JSON.stringify(seats));
+  renderOverlay();
+});
+$("start").addEventListener("click", async () => {
+  if (ENGINE && !engine) return boot();
+  const mine = ++token;
+  busy = false;
+  const next = await call(`/api/new?p0=${seats[0]}&p1=${seats[1]}`);
+  if (mine !== token || !next) return;
+  S = next;
+  $("overlay").hidden = true;
+  render(null);
+  drive();
+});
+$("menu").addEventListener("click", () => { renderOverlay(); $("overlay").hidden = false; });
+
+async function boot() {
+  if (ENGINE && SUPPORTED && !engine) {
+    loaded = 0;
+    renderOverlay();
+    try {
+      engine = await load();
+      restore();
+    } catch {
+      engine = null;
+      loaded = null;
+    }
+  }
+  S = await call("/api/state") ?? null;
+  renderOverlay();
+  if (S) { $("overlay").hidden = true; render(null); drive(); }
+}
+boot();
+</script>
+</body>
+</html>
