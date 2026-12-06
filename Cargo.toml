@@ -6,6 +6,7 @@ edition = "2021"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
-[dependencies]
+# src/main.rs だけが使う。getrandom がブラウザ向け (wasm32) でビルドできないので外す
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 rand = "0.8.5"
 strum = { version = "0.26.3", features = ["derive"] }
